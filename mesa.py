@@ -39,28 +39,25 @@ def make_mesa_image(width, height):
 
 
 def make_tower_image(width, height):
-    """Draw a lattice radio tower: two tapering legs, cross braces, and a mast."""
+    """Draw a rock tower like Devils Tower: a wide sloping base, steep fluted sides,
+    and a broad flat top, filled solid."""
     img = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(img)
     w, h = width, height
-    ground, top = int(h * 0.85), int(h * 0.18)
-    thick = w // 60  # lines must be thick enough to survive shrinking to a grid
+    ground, shoulder, top = h * 0.85, h * 0.62, h * 0.16
+    flutes = 10  # bumps down each side, like the tower's columns
 
-    def leg_x(side, y):  # x of a leg at height y; side is -1 (left) or +1 (right)
-        t = (ground - y) / (ground - top)
-        return w * (0.5 + side * (0.10 - 0.06 * t))
+    # Left side, from the ground up: a gentle rubble slope, then the steep column face.
+    left = [(w * 0.08, ground), (w * 0.20, h * 0.75), (w * 0.27, shoulder)]
+    for i in range(1, flutes + 1):
+        t = i / flutes
+        x = w * (0.27 + 0.07 * t) + (w / 120 if i % 2 else 0)  # every other point juts out
+        left.append((x, shoulder - (shoulder - top) * t))
 
-    draw.line([(leg_x(-1, ground), ground), (leg_x(-1, top), top)], fill=0, width=thick)
-    draw.line([(leg_x(1, ground), ground), (leg_x(1, top), top)], fill=0, width=thick)
+    # The right side mirrors the left; reversed so the outline runs top to bottom.
+    right = [(w - x, y) for x, y in reversed(left)]
 
-    levels = [ground - (ground - top) * k / 4 for k in range(5)]
-    for y in levels:  # horizontal bars
-        draw.line([(leg_x(-1, y), y), (leg_x(1, y), y)], fill=0, width=thick)
-    for y1, y2 in zip(levels, levels[1:]):  # an X between each pair of bars
-        draw.line([(leg_x(-1, y1), y1), (leg_x(1, y2), y2)], fill=0, width=thick)
-        draw.line([(leg_x(1, y1), y1), (leg_x(-1, y2), y2)], fill=0, width=thick)
-
-    draw.line([(w * 0.5, top), (w * 0.5, h * 0.03)], fill=0, width=thick)  # mast
+    draw.polygon(left + right, fill=0)  # the flat top joins the two top corners
     draw.rectangle([0, ground, w, ground + h // 30], fill=0)
     return img
 
@@ -102,11 +99,6 @@ def make_radio_image(width, height):
     return img
 
 
-# The path, in order. The number in each output file name comes from this order.
-PANELS = [("mesa", make_mesa_image), ("tower", make_tower_image),
-          ("road", make_road_image), ("radio", make_radio_image)]
-
-
 CHAR_ASPECT = 0.55  # a character cell's width / height (Consolas is about 0.55)
 
 
@@ -117,57 +109,71 @@ def load_grid(image, width):
     return [[small.getpixel((x, y)) < 128 for x in range(width)] for y in range(height)]
 
 
-def text_to_bits(message):
-    """Turn text into a string of '0'/'1', 8 bits per byte."""
-    return "".join(format(byte, "08b") for byte in message.encode("utf-8"))
+def letters_only(text):
+    """Lowercase letters of the text, with spaces and punctuation removed."""
+    return [c for c in text.lower() if c.isalpha()]
 
 
-def bits_to_text(bits):
-    """Turn a string of '0'/'1' back into text."""
-    data = bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
-    return data.decode("utf-8")
-
-
-HEADER_BITS = 16  # the first 16 dark cells store how many message bits follow
-
-
-def spread_bits(bits, cells):
-    """Give every dark cell in the series a bit: the length header first, then the
-    message bits spaced evenly across the remaining cells, and '0' everywhere else."""
-    step = max((cells - HEADER_BITS) // len(bits), 1)
-    out = ["0"] * max(cells, HEADER_BITS + len(bits) * step)
-    out[:HEADER_BITS] = format(len(bits), f"0{HEADER_BITS}b")
-    for k, bit in enumerate(bits):
-        out[HEADER_BITS + k * step] = bit
-    return "".join(out)
-
-
-def render(grid, text, bits, start=0):
-    """Build one panel. Dark cells take dedication letters and one bit each (uppercase = 1).
-    `start` is how many dark cells earlier panels used, so letters and bits carry on."""
-    letters = text.replace(" ", "")
-    i = start
+def render(grid, text):
+    """Build one panel in lowercase: light cells are spaces, dark cells take the
+    next letter of the text, which repeats when it runs out."""
+    letters = letters_only(text)
+    i = 0
     lines = []
     for row in grid:
         line = ""
         for dark in row:
-            if not dark:
+            if dark:
+                line += letters[i % len(letters)]
+                i += 1
+            else:
                 line += " "
-                continue
-            letter = letters[i % len(letters)]  # the dedication repeats: the telling continues
-            bit = bits[i] if i < len(bits) else "0"
-            line += letter.upper() if bit == "1" else letter.lower()
-            i += 1
         lines.append(line.rstrip())
     return "\n".join(lines).strip("\n")  # drop empty rows above and below the shape
 
 
+def hide(art, words, rng):
+    """Capitalize letters of the art, in reading order, so the capitals spell `words`.
+    Positions are picked at random each time, and spread out along the panel.
+    Returns None if the art does not contain the needed letters in order."""
+    chars = list(art)
+    spots = [i for i, c in enumerate(chars) if c.isalpha()]  # where the letters are
+    target = letters_only(words)
+
+    # Work backward to find the latest spot each target letter could use and still
+    # leave room for the letters after it. If any letter has no spot, it cannot be spelled.
+    latest, j = [0] * len(target), len(spots) - 1
+    for t in reversed(range(len(target))):
+        while j >= 0 and chars[spots[j]] != target[t]:
+            j -= 1
+        if j < 0:
+            return None
+        latest[t] = j
+        j -= 1
+
+    # Go forward choosing a random matching spot for each letter, preferring its own
+    # even share of the panel so the capitals do not bunch together.
+    prev = -1
+    for t, letter in enumerate(target):
+        lo = t * len(spots) // len(target)
+        hi = (t + 1) * len(spots) // len(target)
+        options = [k for k in range(max(prev + 1, lo), min(hi, latest[t] + 1))
+                   if chars[spots[k]] == letter]
+        if not options:  # nothing in its share: fall back to any spot that still works
+            options = [k for k in range(prev + 1, latest[t] + 1) if chars[spots[k]] == letter]
+        prev = rng.choice(options)
+        chars[spots[prev]] = letter.upper()
+    return "".join(chars)
+
+
 def decode(art):
-    """Read the case of each letter back into bits and return the hidden message."""
-    bits = "".join("1" if c.isupper() else "0" for c in art if c.isalpha())
-    length = int(bits[:HEADER_BITS], 2)
-    step = max((len(bits) - HEADER_BITS) // length, 1)  # same spacing spread_bits used
-    return bits_to_text(bits[HEADER_BITS::step][:length])
+    """Return the capital letters, in reading order, in lowercase."""
+    return "".join(c for c in art if c.isupper()).lower()
+
+
+def missing_letters(text, words):
+    """Letters the hidden words need that the text does not have at all."""
+    return sorted(set(letters_only(words)) - set(letters_only(text)))
 
 
 def render_png(art, path, size=20):
@@ -188,37 +194,53 @@ def render_png(art, path, size=20):
     return img
 
 
-DEDICATION = "to the telling which continues and through which they all live and we with them"
-SECRET = "The boxes held the objects. The story stayed with the people."
+# The path, in order. Each panel has its own shape, source text, hidden words, and citation.
+PANELS = [
+    {"name": "mesa", "make": make_mesa_image, "hidden": "who",
+     "text": "to the telling which continues and through which they all live and we with them",
+     "source": "Leslie Marmon Silko, Storyteller (dedication)"},
+    {"name": "tower", "make": make_tower_image, "hidden": "decides",
+     "text": "There was a house made of dawn. It was made of pollen and of rain, "
+             "and the land was very old and everlasting.",
+     "source": "N. Scott Momaday, House Made of Dawn, p. 1"},
+    {"name": "road", "make": make_road_image, "hidden": "what counts",
+     "text": "vehicles pass through in droves, but no one looks",
+     "source": "Billy-Ray Belcourt, NDN Coping Mechanisms"},
+    {"name": "radio", "make": make_radio_image, "hidden": "as writing",
+     "text": "any other voice to stay alive with",
+     "source": 'Joy Harjo, "Call It Fear"'},
+]
 
 
-def build_series():
-    """Render every panel in path order and return a list of (name, art)."""
-    grids = [(name, load_grid(make(800, 400), 100)) for name, make in PANELS]
-    cells = sum(sum(row.count(True) for row in grid) for _, grid in grids)
-    bits = text_to_bits(SECRET)
-    needed = HEADER_BITS + len(bits)
-    if cells < needed:
-        print(f"Warning: the panels have {cells} dark cells but the message needs {needed}.")
-
-    all_bits = spread_bits(bits, cells)
-    series, start = [], 0
-    for name, grid in grids:
-        series.append((name, render(grid, DEDICATION, all_bits, start)))
-        start += sum(row.count(True) for row in grid)
-    print(f"Dark cells: {cells}, bits needed: {needed}")
+def build_series(rng=None):
+    """Render every panel in path order with its hidden words capitalized.
+    Returns a list of dicts: name, art, source, hidden, decoded, ok, missing."""
+    rng = rng or random.Random()  # a new random version every time
+    series = []
+    for panel in PANELS:
+        art = render(load_grid(panel["make"](800, 400), 100), panel["text"])
+        hidden_art = hide(art, panel["hidden"], rng)
+        missing = missing_letters(panel["text"], panel["hidden"])
+        if hidden_art is None:
+            print(f"Warning: the {panel['name']} text cannot spell \"{panel['hidden']}\""
+                  f" (missing: {', '.join(missing)}). Leaving it all lowercase.")
+            hidden_art = art
+        decoded = decode(hidden_art)
+        series.append({"name": panel["name"], "art": hidden_art, "source": panel["source"],
+                       "hidden": panel["hidden"], "decoded": decoded, "missing": missing,
+                       "ok": decoded == "".join(letters_only(panel["hidden"]))})
     return series
 
 
 def main():
     series = build_series()
     images = []
-    for n, (name, art) in enumerate(series, 1):
-        with open(f"{n:02d}_{name}.txt", "w", encoding="utf-8") as f:
-            f.write(art + "\n")
-        images.append(render_png(art, f"{n:02d}_{name}.png"))
+    for n, panel in enumerate(series, 1):
+        with open(f"{n:02d}_{panel['name']}.txt", "w", encoding="utf-8") as f:
+            f.write(panel["art"] + "\n")
+        images.append(render_png(panel["art"], f"{n:02d}_{panel['name']}.png"))
 
-    combined = "\n\n".join(art for _, art in series)
+    combined = "\n\n".join(panel["art"] for panel in series)
     with open("series.txt", "w", encoding="utf-8") as f:
         f.write(combined + "\n")
 
@@ -233,7 +255,10 @@ def main():
     strip.save("series.png")
 
     print(combined)
-    print("Decode check:", "OK" if decode(combined) == SECRET else "FAILED")
+    for n, panel in enumerate(series, 1):
+        print(f"{n:02d} {panel['name']:<6} capitals spell: {panel['decoded'] or '-':<12}"
+              f" {'OK' if panel['ok'] else 'NOT SPELLED'}")
+    print("Hidden question:", " ".join(p["hidden"] for p in series) + "?")
 
 
 if __name__ == "__main__":
