@@ -201,14 +201,19 @@ PANELS = [
      "source": "Leslie Marmon Silko, Storyteller (dedication)"},
     {"name": "tower", "make": make_tower_image, "hidden": "decides",
      "text": "There was a house made of dawn. It was made of pollen and of rain, "
-             "and the land was very old and everlasting.",
+             "and the land was very old and everlasting. There were many colors on the hills, "
+             "and the plain was bright with different-colored clays and sands.",
      "source": "N. Scott Momaday, House Made of Dawn, p. 1"},
     {"name": "road", "make": make_road_image, "hidden": "what counts",
-     "text": "vehicles pass through in droves, but no one looks",
-     "source": "Billy-Ray Belcourt, NDN Coping Mechanisms"},
+     "text": "Vehicles pass through in droves, but no one looks, so we disappear, / "
+             "hands intertwined, into the freedom of a shimmering anonymity.",
+     "source": 'Billy-Ray Belcourt, "The Terrible Beauty of the Reserve," '
+               "NDN Coping Mechanisms, p. 8"},
     {"name": "radio", "make": make_radio_image, "hidden": "as writing",
-     "text": "any other voice to stay alive with",
-     "source": 'Joy Harjo, "Call It Fear"'},
+     "text": "We had only wanted to talk, to hear / any other voice to stay alive with. ... "
+             "Sunday church singing / from the radio. Battery worn-down but the voices / "
+             "talking backwards.",
+     "source": 'Joy Harjo, "Call It Fear," She Had Some Horses, p. 13'},
 ]
 
 
