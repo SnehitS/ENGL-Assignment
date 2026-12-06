@@ -39,25 +39,29 @@ def make_mesa_image(width, height):
 
 
 def make_tower_image(width, height):
-    """Draw a rock tower like Devils Tower: a wide sloping base, steep fluted sides,
-    and a broad flat top, filled solid."""
+    """Draw a rock tower like Devils Tower: about 1.5 times taller than wide, nearly
+    vertical sides narrowing slightly to a flat top, a small rubble slope at the bottom,
+    and thin vertical gaps down the face for its columns."""
     img = Image.new("L", (width, height), 255)
     draw = ImageDraw.Draw(img)
     w, h = width, height
-    ground, shoulder, top = h * 0.85, h * 0.62, h * 0.16
-    flutes = 10  # bumps down each side, like the tower's columns
+    ground, rubble_top, top = h * 0.85, h * 0.77, h * 0.05
+    base_half, top_half = w * 0.135, w * 0.115  # half-widths of the face, bottom and top
 
-    # Left side, from the ground up: a gentle rubble slope, then the steep column face.
-    left = [(w * 0.08, ground), (w * 0.20, h * 0.75), (w * 0.27, shoulder)]
-    for i in range(1, flutes + 1):
-        t = i / flutes
-        x = w * (0.27 + 0.07 * t) + (w / 120 if i % 2 else 0)  # every other point juts out
-        left.append((x, shoulder - (shoulder - top) * t))
+    def face_x(frac, y):  # x across the face: frac -1 = left edge, 0 = center, 1 = right edge
+        t = (rubble_top - y) / (rubble_top - top)  # 0 at the bottom of the face, 1 at the top
+        return w * 0.5 + frac * (base_half + (top_half - base_half) * t)
 
-    # The right side mirrors the left; reversed so the outline runs top to bottom.
-    right = [(w - x, y) for x, y in reversed(left)]
+    draw.polygon([(w * 0.5 - w * 0.19, ground), (face_x(-1, rubble_top), rubble_top),
+                  (face_x(-1, top), top), (face_x(1, top), top),
+                  (face_x(1, rubble_top), rubble_top), (w * 0.5 + w * 0.19, ground)], fill=0)
 
-    draw.polygon(left + right, fill=0)  # the flat top joins the two top corners
+    # Column gaps: white lines that follow the face's slight taper. They must be about
+    # 1.5 grid cells wide (w // 70) so they still show after shrinking to the grid.
+    for frac in (-0.6, -0.2, 0.2, 0.6):
+        draw.line([(face_x(frac, top + h * 0.03), top + h * 0.03),
+                   (face_x(frac, rubble_top), rubble_top)], fill=255, width=w // 70)
+
     draw.rectangle([0, ground, w, ground + h // 30], fill=0)
     return img
 
@@ -198,7 +202,7 @@ def render_png(art, path, size=20):
 PANELS = [
     {"name": "mesa", "make": make_mesa_image, "hidden": "who",
      "text": "to the telling which continues and through which they all live and we with them",
-     "source": "Leslie Marmon Silko, Storyteller (dedication)"},
+     "source": "Leslie Marmon Silko, Storyteller, p. 8 (dedication)"},
     {"name": "tower", "make": make_tower_image, "hidden": "decides",
      "text": "There was a house made of dawn. It was made of pollen and of rain, "
              "and the land was very old and everlasting. There were many colors on the hills, "
